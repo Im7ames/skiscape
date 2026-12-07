@@ -22,6 +22,16 @@ var edge := 0.0
 var heading := 0.0
 var velocity := Vector2.ZERO
 var pos := Vector2.ZERO
+var hazards: Array[Dictionary] = []
+var contact := "Groomed"
+var skid := 0.0
+var lean := 0.0
+var skis: Array[MeshInstance3D] = []
+const TRACK_LIMIT := 8192
+var tracks := MultiMesh.new()
+var track_count := 0
+var track_cursor := 0
+var last_tracks := PackedVector3Array()
 var records := ConfigFile.new()
 
 func center(d: float) -> float:
@@ -57,10 +67,23 @@ func cone(parent: Node3D, radius: float, tall: float, color: Color, where: Vecto
 func _ready() -> void:
 	records.load("user://times.cfg")
 	add_child(terrain)
+	var track_node := MultiMeshInstance3D.new()
+	var ribbon := QuadMesh.new()
+	var ink := StandardMaterial3D.new()
+	ink.albedo_color = Color("#b5cad7")
+	ink.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ribbon.material = ink
+	tracks.transform_format = MultiMesh.TRANSFORM_3D
+	tracks.mesh = ribbon
+	tracks.instance_count = TRACK_LIMIT
+	tracks.visible_instance_count = 0
+	track_node.multimesh = tracks
+	track_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(track_node)
 	add_child(rider)
 	rider.add_child(body)
 	for side in [-1, 1]:
-		box(rider, Vector3(0.13,0.07,1.75), Color("#e95424"), Vector3(side*0.20,0.06,0))
+		skis.append(box(rider, Vector3(0.13,0.07,1.75), Color("#e95424"), Vector3(side*0.20,0.06,0)))
 		box(body, Vector3(0.19,0.63,0.25), Color("#20344a"), Vector3(side*0.19,0.43,0))
 		box(body, Vector3(0.16,0.48,0.18), Color("#ed592e"), Vector3(side*0.36,0.95,-0.08)).rotation.x = -0.5
 		box(body, Vector3(0.025,1.1,0.025), Color("#313f4f"), Vector3(side*0.40,0.54,0.14)).rotation.x = 0.45
@@ -94,7 +117,8 @@ func _ready() -> void:
 	hud.add_theme_constant_override("outline_size",5)
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	panel.position.x = 48
+	panel.position = Vector2(48, -180) + Vector2(0, get_viewport().get_visible_rect().size.y / 2)
+	panel.add_theme_stylebox_override("panel", card(Color("#142d36ef"), Color("#7da9ac"), 2))
 	var margin := MarginContainer.new()
 	panel.add_child(margin)
 	for side in ["left","right","top","bottom"]:
@@ -117,7 +141,20 @@ func _ready() -> void:
 	reset_run()
 	show_menu("SkiScape")
 
+func card(fill: Color, accent: Color, stripe: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = accent
+	style.border_width_left = stripe
+	style.set_corner_radius_all(7)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
 func build_course() -> void:
+	hazards.clear()
 	for child in terrain.get_children():
 		terrain.remove_child(child)
 		child.queue_free()
@@ -156,6 +193,7 @@ func build_course() -> void:
 		var tall := rng.randf_range(320,650)
 		cone(terrain,310,tall,Color("#8299ac"),peak,7)
 		cone(terrain,110,tall*0.355,Color("#edf5fc"),peak+Vector3.UP*tall*0.322,7)
+	populate_hazards(rng)
 	var finish := float(LENGTH[course])
 	for side in [-1,1]:
 		var x: float = center(finish)+side*WIDTH[course]
@@ -175,15 +213,25 @@ func show_menu(title: String) -> void:
 	for child in menu.get_children():
 		menu.remove_child(child)
 		child.queue_free()
-	label_line(title,38)
-	label_line("A / D   edge     W   tuck     S   brake     Esc   pause",16)
+	label_line(title,40)
+	label_line("Choose a piste",20)
 	for i in range(3):
 		var button := Button.new()
 		var best := float(records.get_value("times",NAMES[i],0.0))
-		button.text = "%s   ·   %s   /   %d m%s" % [GRADES[i],NAMES[i],LENGTH[i],"   %.1f s" % best if best > 0 else ""]
+		button.text = "%s     %s\n%d m   /   %d m descent%s" % [GRADES[i],NAMES[i],LENGTH[i],roundi(height_on_course(i)),"   /   Best %.1f s" % best if best > 0 else ""]
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.add_theme_stylebox_override("normal",card(Color("#29434b"),COLORS[i].lightened(0.22),6))
+		button.add_theme_stylebox_override("hover",card(Color("#3d5b60"),Color("#eab464"),6))
 		menu.add_child(button)
 		button.pressed.connect(start.bind(i))
+	if DisplayServer.is_touchscreen_available():
+		label_line("Hold the on-screen controls to edge, tuck or brake.",15)
+	else:
+		label_line("A / D   Edge      W   Tuck      S   Brake      Esc   Pause",15)
 	panel.show()
+
+func height_on_course(i: int) -> float:
+	return PITCH[i]*LENGTH[i] - 1.8*sin(LENGTH[i]/29.0)
 
 func start(i: int) -> void:
 	if course != i:
@@ -213,11 +261,18 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			resume()
 
 func reset_run() -> void:
+	last_tracks.clear()
+	track_count = 0
+	track_cursor = 0
+	tracks.visible_instance_count = 0
 	pos = Vector2(center(0),0)
 	velocity = Vector2(0,2)
 	heading = 0
 	edge = 0
 	elapsed = 0
+	lean = 0
+	skid = 0
+	contact = "Groomed"
 	update_pose(1)
 	hud.text = ""
 
@@ -236,19 +291,57 @@ func _physics_process(dt: float) -> void:
 	velocity -= gradient * (9.81/(1+gradient.length_squared())) * dt
 	var speed := velocity.length()
 	var soft: bool = absf(pos.x-center(pos.y)) > WIDTH[course]
-	var radius := 17.0*cos(edge)
-	var rate := sin(edge)*speed/maxf(radius,1.0)
-	heading = wrapf(heading + rate*dt,-PI,PI)
-	var axis := Vector2(sin(heading),cos(heading))
-	var lateral := Vector2(axis.y,-axis.x)
-	var slip := velocity.dot(lateral)
-	var grip := (3.0+12.5*absf(sin(edge))) * (0.72 if soft else 1.0)
-	velocity -= lateral * clampf(slip,-grip*dt,grip*dt)
-	var friction := 0.24 + (1.15 if soft else 0.0) + (5.8 if braking else 0.0)
+	var grip_factor := 0.72 if soft else 1.0
+	contact = "Loose snow" if soft else "Groomed"
+	var rut_pull := 0.0
+	for hazard in hazards:
+		var delta: Vector2 = pos - hazard.at
+		if absf(delta.y) > hazard.length or absf(delta.x) > hazard.width:
+			continue
+		var weight := maxf(0,1.0 - (delta / Vector2(hazard.width,hazard.length)).length_squared())
+		if weight <= 0:
+			continue
+		match hazard.kind:
+			"Rock":
+				show_menu("Rock strike")
+				return
+			"Ice":
+				grip_factor *= lerpf(1.0,0.18,weight)
+				contact = "Ice"
+			"Ruts":
+				rut_pull = weight
+				contact = "Rutted snow"
+	# Convert horizontal speed to surface speed and resolve ski forces in the tangent plane.
+	var normal := Vector3(-gradient.x,1,-gradient.y).normalized()
+	var motion := Vector3(velocity.x,velocity.dot(gradient),velocity.y)
+	var ski := Vector3(sin(heading),gradient.dot(Vector2(sin(heading),cos(heading))),cos(heading)).normalized()
+	var across := normal.cross(ski).normalized()
+	var along := motion.dot(ski)
+	var side_speed := motion.dot(across)
+	var load_g := 9.81 * normal.y
+	var engagement := smoothstep(0.025,0.42,absf(edge))
+	var radius := 17.0 * cos(edge)
+	var curvature := signf(edge) * engagement / radius
+	# A loaded ski follows its bent sidecut. A flat ski can be pivoted at low speed.
+	var yaw_rate := along * curvature + steer * (1.0-engagement) * 0.42
+	heading = wrapf(heading + yaw_rate*dt,-PI,PI)
+	var demand := along*along*curvature - side_speed*9.0
+	var capacity := load_g * (0.22 + 1.65*sin(absf(edge))) * grip_factor
+	var applied := clampf(demand,-capacity,capacity)
+	motion += across * applied * dt
+	# Turn force is perpendicular to travel in a clean carve; lateral slip dissipates energy.
+	motion = motion.limit_length(sqrt(maxf(0.0,speed*speed + pow(velocity.dot(gradient),2) - minf(side_speed*side_speed,absf(side_speed)*capacity*dt))))
+	velocity = Vector2(motion.x,motion.z)
+	velocity.x = move_toward(velocity.x,0,rut_pull*3.8*dt)
+	skid = absf(side_speed)
+	lean = lerpf(lean,atan2(applied,load_g),1-exp(-5*dt))
+	var friction := 0.24 + (1.15 if soft else 0.0) + rut_pull*0.8 + (5.8*grip_factor if braking else 0.0)
 	velocity = velocity.move_toward(Vector2.ZERO,(friction + speed*speed*(0.0018 if tuck else 0.0036))*dt)
 	pos += velocity*dt
+	stamp_tracks()
 	update_pose(dt)
 	hud.text = "%s   /   %s\n%02d km/h     %d° edge     %d m to finish\n%.1f s" % [GRADES[course],NAMES[course],roundi(velocity.length()*3.6),roundi(absf(rad_to_deg(edge))),maxi(0,LENGTH[course]-int(pos.y)),elapsed]
+	hud.text += "\n%s   ·   %s" % [contact,"Skidding" if skid > 1.4 else ("Carving" if absf(edge)>0.36 else "Gliding")]
 	if pos.y >= LENGTH[course] and absf(pos.x-center(pos.y)) <= WIDTH[course]:
 		if elapsed < float(records.get_value("times",NAMES[course],INF)):
 			records.set_value("times",NAMES[course],elapsed)
@@ -263,10 +356,100 @@ func update_pose(dt: float) -> void:
 	var forward := Vector2(sin(heading),cos(heading))
 	var slope := height_at(pos.x+forward.x,pos.y+forward.y)-rider.position.y
 	rider.rotation.x = atan(slope)
-	body.rotation.z = -edge*0.60
+	body.rotation.z = -lean*0.72
+	for ski in skis:
+		ski.rotation.z = -edge
+	body.position.y = -0.10*absf(sin(edge))
 	body.rotation.x = -0.34 if held(KEY_W,KEY_UP,"Tuck") else -0.08
-	var travel := velocity.normalized()
+	var travel := velocity.normalized() if velocity.length_squared() > 0.25 else forward
 	var behind := pos-travel*6.5
 	var target := Vector3(behind.x,height_at(behind.x,behind.y)+3.0,-behind.y)
 	camera.position = camera.position.lerp(target,1-exp(-8*dt))
 	camera.look_at(rider.position+Vector3(travel.x*5,0.8,-travel.y*5))
+
+func populate_hazards(rng: RandomNumberGenerator) -> void:
+	var distance := 66.0
+	var sequence := 0
+	while distance < LENGTH[course]-40:
+		var kind: String = ["Ruts","Rock","Ice"][sequence % 3]
+		var width := rng.randf_range(1.0,1.65) if kind == "Rock" else rng.randf_range(2.3,4.2)
+		var reach := width*0.84 if kind == "Rock" else rng.randf_range(4.2,7.0)
+		var x: float = center(distance)+rng.randf_range(-0.73,0.73)*WIDTH[course]
+		var at := Vector2(x,distance)
+		hazards.append({"kind":kind,"at":at,"width":width,"length":reach})
+		var ground := Vector3(x,height_at(x,distance),-distance)
+		if kind == "Rock":
+			var stone := SphereMesh.new()
+			stone.radial_segments = 7
+			stone.rings = 3
+			var rock := piece(terrain,stone,Color("#566064"),ground)
+			rock.scale = Vector3(width*2,width*1.35,reach*2)
+			rock.rotation.y = rng.randf_range(-0.3,0.3)
+			var cap := piece(terrain,stone,Color("#e0e8e9"),ground+Vector3.UP*width*0.34)
+			cap.scale = Vector3(width*1.72,width*0.72,reach*1.70)
+			cap.rotation.y = rock.rotation.y
+		else:
+			snow_patch(at,width,reach,kind == "Ruts")
+		var signpost := Label3D.new()
+		signpost.text = "▲  " + kind.to_upper()
+		signpost.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		signpost.font_size = 48
+		signpost.pixel_size = 0.012
+		signpost.outline_size = 12
+		signpost.modulate = Color("#ffdd89")
+		signpost.outline_modulate = Color("#342c22")
+		signpost.visibility_range_end = 95
+		terrain.add_child(signpost)
+		signpost.position = ground + Vector3.UP*2.8
+		sequence += 1
+		distance += rng.randf_range(27,39) - 4*course
+
+func snow_patch(at: Vector2, width: float, reach: float, rutted: bool) -> void:
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in range(14):
+		for col in range(24):
+			for corner in [Vector2i(0,0),Vector2i(0,1),Vector2i(1,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,1)]:
+				var v: float = (row+corner.y)/7.0 - 1
+				var u: float = (col+corner.x)/12.0 - 1
+				var span := sqrt(maxf(0.001,1-v*v))
+				var x := at.x+u*width*span
+				var d := at.y+v*reach
+				var ridge := pow(0.5+0.5*cos((u+0.06*sin(v*4))*PI*6),3)*span*(1-u*u)
+				var lift := 0.04+0.12*ridge if rutted else 0.045
+				var tint := Color("#bed0de").lerp(Color("#f0f6fa"),ridge) if rutted else Color("#abcbd9").lerp(Color("#d9e9ef"),absf(u*v))
+				mesh.set_color(tint)
+				mesh.add_vertex(Vector3(x,height_at(x,d)+lift,-d))
+	mesh.generate_normals()
+	var patch := MeshInstance3D.new()
+	patch.mesh = mesh.commit()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.88 if rutted else 0.17
+	patch.material_override = mat
+	terrain.add_child(patch)
+
+
+func stamp_tracks() -> void:
+	var cross_ski := Vector2(cos(heading),-sin(heading))
+	var tips := PackedVector3Array()
+	for side in [-1,1]:
+		var p: Vector2 = pos + cross_ski*side*0.20
+		tips.append(Vector3(p.x,height_at(p.x,p.y)+0.052,-p.y))
+	if last_tracks.is_empty():
+		last_tracks = tips
+		return
+	if last_tracks[0].distance_squared_to(tips[0]) < 0.16:
+		return
+	for i in range(2):
+		var segment := tips[i]-last_tracks[i]
+		if segment.length_squared() < 0.0001:
+			continue
+		var across := segment.cross(Vector3.UP).normalized()
+		var up := across.cross(segment).normalized()
+		var width := 0.075 + minf(skid*0.035,0.20)
+		tracks.set_instance_transform(track_cursor,Transform3D(Basis(across*width,segment,up),(tips[i]+last_tracks[i])*0.5))
+		track_cursor = (track_cursor+1)%TRACK_LIMIT
+		track_count = mini(TRACK_LIMIT,track_count+1)
+		tracks.visible_instance_count = track_count
+	last_tracks = tips
