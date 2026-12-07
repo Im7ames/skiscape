@@ -65,13 +65,28 @@ jobs:
           godot --headless --export-"$mode" "$TARGET" "build/$FILE"
           test -s "build/$FILE"
           cd build
-          if [[ "$TARGET" == macOS ]]; then
+          if [[ "$TARGET" == Windows ]]; then
+            test ! -e SkiScape.pck
+          elif [[ "$TARGET" == macOS ]]; then
             mv SkiScape.zip "../SkiScape-macOS-${VERSION:-dev}.zip"
           else
             zip -q "../SkiScape-$TARGET-${VERSION:-dev}.zip" *
           fi
       - uses: actions/upload-artifact@v4
+        if: matrix.target != 'Windows'
         with:
           name: SkiScape-${{ matrix.target }}
           path: SkiScape-*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: matrix.target == 'Windows' && inputs.version == ''
+        with:
+          path: build/SkiScape.exe
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'Windows' && inputs.version != ''
+        with:
+          name: SkiScape-Windows
+          path: build/SkiScape.exe
           if-no-files-found: error

@@ -50,9 +50,9 @@ jobs:
         with:
           pattern: SkiScape-*
           merge-multiple: true
-      - run: sha256sum SkiScape-*.zip > SHA256SUMS
+      - run: sha256sum SkiScape.exe SkiScape-*.zip > SHA256SUMS
       - if: github.event_name == 'release' || !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
-        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" SkiScape-*.zip SHA256SUMS --clobber
+        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" SkiScape.exe SkiScape-*.zip SHA256SUMS --clobber
