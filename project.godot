@@ -12,3 +12,4 @@ common/physics_ticks_per_second=120
 [rendering]
 renderer/rendering_method="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.55,0.74,0.86,1)
+textures/vram_compression/import_etc2_astc=true
