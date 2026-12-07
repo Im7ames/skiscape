@@ -12,7 +12,8 @@ var rider := Node3D.new()
 var body := Node3D.new()
 var camera_yaw := 0.0
 var camera := Camera3D.new()
-var hud := Label.new()
+var hud := preload("res://SkiHUD.gd").new()
+var overlay := ColorRect.new()
 var panel := PanelContainer.new()
 var menu := VBoxContainer.new()
 var touch := HBoxContainer.new()
@@ -108,11 +109,16 @@ func _ready() -> void:
 	env.fog_light_color = Color("#cadde6")
 	camera.environment = env
 	add_child(hud)
-	hud.position = Vector2(24,18)
-	hud.add_theme_constant_override("outline_size",5)
-	add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	panel.position = Vector2(48, -180) + Vector2(0, get_viewport().get_visible_rect().size.y / 2)
+	hud.game = self
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.color = Color(0.025,0.055,0.075,0.59)
+	var center_menu := CenterContainer.new()
+	overlay.add_child(center_menu)
+	center_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center_menu.add_child(panel)
 	panel.add_theme_stylebox_override("panel", card(Color("#142d36ef"), Color("#7da9ac"), 2))
 	var margin := MarginContainer.new()
 	panel.add_child(margin)
@@ -215,7 +221,8 @@ func show_menu(title: String) -> void:
 		label_line("Hold the on-screen controls to edge, tuck or brake.",15)
 	else:
 		label_line("A / D   Edge      W   Tuck      S   Brake      Esc   Pause",15)
-	panel.show()
+	hud.hide()
+	overlay.show()
 
 func height_on_course(i: int) -> float:
 	return PITCH[i]*LENGTH[i] - 1.8*sin(LENGTH[i]/29.0)
@@ -228,7 +235,9 @@ func start(i: int) -> void:
 	resume()
 
 func resume() -> void:
-	panel.hide()
+	overlay.hide()
+	hud.show()
+	hud.queue_redraw()
 	running = true
 	touch.visible = DisplayServer.is_touchscreen_available()
 
@@ -262,7 +271,7 @@ func reset_run() -> void:
 	contact = "Groomed"
 	camera_yaw = heading
 	update_pose(1)
-	hud.text = ""
+	hud.prepare_profile()
 
 func held(key: Key, alternate: Key, name_: String) -> bool:
 	return Input.is_key_pressed(key) or Input.is_key_pressed(alternate) or touch_keys.has(name_)
@@ -339,8 +348,7 @@ func _physics_process(dt: float) -> void:
 	pos += velocity*dt
 	stamp_tracks()
 	update_pose(dt)
-	hud.text = "%s   /   %s\n%02d km/h     %d° edge     %d m to finish\n%.1f s" % [GRADES[course],NAMES[course],roundi(velocity.length()*3.6),roundi(absf(rad_to_deg(edge))),maxi(0,LENGTH[course]-int(pos.y)),elapsed]
-	hud.text += "\n%s   ·   %s" % [contact,"Skidding" if skid > 1.4 else ("Carving" if absf(edge)>0.36 else "Gliding")]
+	hud.queue_redraw()
 	if pos.y >= LENGTH[course] and absf(pos.x-center(pos.y)) <= WIDTH[course]:
 		if elapsed < float(records.get_value("times",NAMES[course],INF)):
 			records.set_value("times",NAMES[course],elapsed)
