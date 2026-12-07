@@ -41,6 +41,14 @@ func check_courses() -> void:
 					game.pos = hazard.at
 					break
 			game._physics_process(1.0/120)
+			if kind == "Ruts":
+				game.velocity = Vector2(0,9)
+				for tick in range(30):
+					game._physics_process(1.0/120)
+				if absf(game.velocity.x) < 1.0:
+					printerr("Crossing a rut failed to deflect the skier")
+					quit(10)
+					return
 			if (kind == "Rock" and game.running) or (kind == "Ice" and game.contact != "Ice") or (kind == "Ruts" and game.contact != "Rutted snow"):
 				printerr("Check 6 failed on ",index," at ",game.pos," with ",game.contact," and ",game.track_count," track segments")
 				quit(6)

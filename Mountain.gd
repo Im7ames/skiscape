@@ -296,8 +296,10 @@ func _physics_process(dt: float) -> void:
 	var grip_factor := 0.72 if soft else 1.0
 	contact = "Loose snow" if soft else "Groomed"
 	var rut_pull := 0.0
+	var rut_slope := 0.0
 	for hazard in hazards:
 		var delta: Vector2 = pos - hazard.at
+		delta.x -= delta.y * float(hazard.slope)
 		if absf(delta.y) > hazard.length or absf(delta.x) > hazard.width:
 			continue
 		var weight := maxf(0,1.0 - (delta / Vector2(hazard.width,hazard.length)).length_squared())
@@ -312,6 +314,7 @@ func _physics_process(dt: float) -> void:
 				contact = "Ice"
 			"Ruts":
 				rut_pull = weight
+				rut_slope = hazard.slope
 				contact = "Rutted snow"
 	# Convert horizontal speed to surface speed and resolve ski forces in the tangent plane.
 	var normal := Vector3(-gradient.x,1,-gradient.y).normalized()
@@ -337,7 +340,10 @@ func _physics_process(dt: float) -> void:
 	# Turn force is perpendicular to travel in a clean carve; lateral slip dissipates energy.
 	motion = motion.limit_length(sqrt(maxf(0.0,speed*speed + pow(velocity.dot(gradient),2) - minf(side_speed*side_speed,absf(side_speed)*capacity*dt))))
 	velocity = Vector2(motion.x,motion.z)
-	velocity.x = move_toward(velocity.x,0,rut_pull*3.8*dt)
+	if rut_pull > 0:
+		var groove := Vector2(rut_slope,1).normalized()
+		var sideways := Vector2(groove.y,-groove.x)
+		velocity -= sideways * velocity.dot(sideways) * (1-exp(-10.0*rut_pull*dt))
 	skid = absf(side_speed)
 	lean = lerpf(lean,atan2(applied,load_g),1-exp(-5*dt))
 	var friction := 0.24 + (1.15 if soft else 0.0) + rut_pull*0.8 + (5.8*grip_factor if braking else 0.0)
@@ -381,7 +387,8 @@ func populate_hazards(rng: RandomNumberGenerator) -> void:
 		var reach := width*0.84 if kind == "Rock" else rng.randf_range(4.2,7.0)
 		var x: float = center(distance)+rng.randf_range(-0.73,0.73)*WIDTH[course]
 		var at := Vector2(x,distance)
-		hazards.append({"kind":kind,"at":at,"width":width,"length":reach})
+		var slope := (0.56 if sequence % 2 == 0 else -0.56) if kind == "Ruts" else 0.0
+		hazards.append({"slope":slope,"kind":kind,"at":at,"width":width,"length":reach})
 		var ground := Vector3(x,height_at(x,distance),-distance)
 		if kind == "Rock":
 			var stone := SphereMesh.new()
@@ -394,22 +401,19 @@ func populate_hazards(rng: RandomNumberGenerator) -> void:
 			cap.scale = Vector3(width*1.72,width*0.72,reach*1.70)
 			cap.rotation.y = rock.rotation.y
 		else:
-			snow_patch(at,width,reach,kind == "Ruts")
-		var signpost := Label3D.new()
-		signpost.text = "▲  " + kind.to_upper()
+			snow_patch(at,width,reach,kind == "Ruts",slope)
+		var signpost := Sprite3D.new()
+		signpost.texture = load("res://icons/%s.svg" % kind.to_lower())
 		signpost.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		signpost.font_size = 48
-		signpost.pixel_size = 0.012
-		signpost.outline_size = 12
-		signpost.modulate = Color("#ffdd89")
-		signpost.outline_modulate = Color("#342c22")
-		signpost.visibility_range_end = 95
+		signpost.pixel_size = 0.040
+		signpost.shaded = false
+		signpost.visibility_range_end = 115
 		terrain.add_child(signpost)
-		signpost.position = ground + Vector3.UP*2.8
+		signpost.position = ground + Vector3.UP*4.6
 		sequence += 1
 		distance += rng.randf_range(27,39) - 4*course
 
-func snow_patch(at: Vector2, width: float, reach: float, rutted: bool) -> void:
+func snow_patch(at: Vector2, width: float, reach: float, rutted: bool, slope: float) -> void:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for row in range(14):
@@ -418,11 +422,11 @@ func snow_patch(at: Vector2, width: float, reach: float, rutted: bool) -> void:
 				var v: float = (row+corner.y)/7.0 - 1
 				var u: float = (col+corner.x)/12.0 - 1
 				var span := sqrt(maxf(0.001,1-v*v))
-				var x := at.x+u*width*span
+				var x := at.x+u*width*span+v*reach*slope
 				var d := at.y+v*reach
 				var ridge := pow(0.5+0.5*cos((u+0.06*sin(v*4))*PI*6),3)*span*(1-u*u)
-				var lift := 0.04+0.12*ridge if rutted else 0.045
-				var tint := Color("#bed0de").lerp(Color("#f0f6fa"),ridge) if rutted else Color("#abcbd9").lerp(Color("#d9e9ef"),absf(u*v))
+				var lift := 0.07+0.29*ridge if rutted else 0.045
+				var tint := Color("#839eaf").lerp(Color("#f0f6fa"),ridge) if rutted else Color("#abcbd9").lerp(Color("#d9e9ef"),absf(u*v))
 				mesh.set_color(tint)
 				mesh.add_vertex(Vector3(x,height_at(x,d)+lift,-d))
 	mesh.generate_normals()
