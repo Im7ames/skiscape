@@ -1,6 +1,7 @@
 name: Build SkiScape
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -49,6 +50,10 @@ jobs:
           if [[ "$TARGET" == Android ]]; then
             if [[ -z "$VERSION" ]]; then
               mode=debug
+            elif [[ -z "$SIGNING_KEY" && -z "$GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD" ]]; then
+              mode=debug
+              FILE=SkiScape-preview.apk
+              sed -i 's/uk.jamesd.skiscape"/uk.jamesd.skiscape.preview"/' export_presets.cfg
             else
               : "${SIGNING_KEY:?Android signing secret required}" "${GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD:?Signing password required}"
               umask 077
@@ -67,13 +72,15 @@ jobs:
           cd build
           if [[ "$TARGET" == Windows ]]; then
             test ! -e SkiScape.pck
+          elif [[ "$TARGET" == Android && -n "$VERSION" ]]; then
+            cp "$FILE" "../$FILE"
           elif [[ "$TARGET" == macOS ]]; then
             mv SkiScape.zip "../SkiScape-macOS-${VERSION:-dev}.zip"
           else
             zip -q "../SkiScape-$TARGET-${VERSION:-dev}.zip" *
           fi
       - uses: actions/upload-artifact@v4
-        if: matrix.target != 'Windows'
+        if: matrix.target != 'Windows' && (matrix.target != 'Android' || inputs.version == '')
         with:
           name: SkiScape-${{ matrix.target }}
           path: SkiScape-*.zip
@@ -89,4 +96,11 @@ jobs:
         with:
           name: SkiScape-Windows
           path: build/SkiScape.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'Android' && inputs.version != ''
+        with:
+          name: SkiScape-Android
+          path: SkiScape*.apk
           if-no-files-found: error

@@ -10,6 +10,6 @@ The 120 Hz simulation projects gravity down the local terrain gradient. Edge ang
 
 ## Builds and releases
 
-Pushes and pull requests build development artifacts in GitHub Actions. Publish a stable GitHub release such as v0.1.0 to rebuild the tagged source, stamp its version and attach the game packages and SHA-256 checksums. Manual release runs default to a dry run. Desktop packages are portable. Extract the web archive and serve its contents over HTTP.
+Pushes and pull requests build development artifacts in GitHub Actions. Push a stable version tag such as v0.1.0 to rebuild the tagged source, stamp its version and attach the game packages and SHA-256 checksums. Manual release runs default to a dry run. Each version gets a GitHub Release with a platform download table. Desktop packages are portable. Extract the web archive and serve its contents over HTTP.
 
-Android release builds require SKISCAPE_ANDROID_KEYSTORE_BASE64 and SKISCAPE_ANDROID_KEYSTORE_PASSWORD secrets, with key alias skiscape. Use a permanent signing key and keep its backup private. Development Android builds use debug signing.
+Android release builds require SKISCAPE_ANDROID_KEYSTORE_BASE64 and SKISCAPE_ANDROID_KEYSTORE_PASSWORD secrets, with key alias skiscape. Use a permanent signing key and keep its backup private. When both secrets are absent, the release includes a clearly labelled debug-signed preview APK with a separate app ID. Partially configured signing fails the build. Development Android builds use debug signing.

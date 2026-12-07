@@ -1,7 +1,7 @@
 name: Publish app release
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       release_tag:
@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-${{ github.event.release.tag_name || inputs.release_tag }}
+  group: release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 jobs:
   version:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: check
         env:
-          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
           DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           [[ "$TAG" =~ ^v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]
@@ -50,9 +50,44 @@ jobs:
         with:
           pattern: SkiScape-*
           merge-multiple: true
-      - run: sha256sum SkiScape.exe SkiScape-*.zip > SHA256SUMS
-      - if: github.event_name == 'release' || !inputs.dry_run
+      - name: Assemble download table from verified assets
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+          notes="$RUNNER_TEMP/release.md"
+          printf '| Platform | Download | How to use |\n|---|---|---|\n' > "$notes"
+          files=()
+          row() {
+            test -s "$2"
+            files+=("$2")
+            printf '| %s | [%s](%s/%s) | %s |\n' "$1" "$2" "$base" "$2" "$3" >> "$notes"
+          }
+          row Windows SkiScape.exe 'Run the standalone executable.'
+          if [[ -f SkiScape.apk ]]; then
+            row Android SkiScape.apk 'Install the release-signed APK.'
+          else
+            row 'Android test build' SkiScape-preview.apk 'Debug-signed preview with a separate app ID.'
+          fi
+          row macOS "SkiScape-macOS-$version.zip" 'Extract and open the app.'
+          row Linux "SkiScape-Linux-$version.zip" 'Extract and run SkiScape.x86_64.'
+          row Web "SkiScape-Web-$version.zip" 'Extract and serve the folder over HTTP.'
+          sha256sum "${files[@]}" > SHA256SUMS
+          printf '\n[SHA-256 checksums](%s/SHA256SUMS)\n' "$base" >> "$notes"
+          cat "$notes" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish version
+        if: github.event_name == 'push' || !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
-        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" SkiScape.exe SkiScape-*.zip SHA256SUMS --clobber
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          args=(--repo "$GITHUB_REPOSITORY")
+          notes="$RUNNER_TEMP/release.md"
+          if ! gh release view "$TAG" "${args[@]}" >/dev/null 2>&1; then
+            gh release create "$TAG" "${args[@]}" --verify-tag --draft --title "SkiScape $TAG" --notes-file "$notes"
+          fi
+          gh release upload "$TAG" "${args[@]}" SkiScape.exe SkiScape*.apk SkiScape-*.zip SHA256SUMS --clobber
+          gh release edit "$TAG" "${args[@]}" --notes-file "$notes" --draft=false
