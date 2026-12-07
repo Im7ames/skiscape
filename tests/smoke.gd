@@ -80,5 +80,19 @@ func check_courses() -> void:
 		printerr("Countersteering failed to reverse the travel arc")
 		quit(9)
 		return
-	print("Piste, hazard, track, steering response and linked-turn checks passed.")
+	game.start(0)
+	game.velocity = Vector2(9,0)
+	game.update_pose(1.0/120)
+	if game.camera_yaw <= 0 or game.camera_yaw > 2.0/120:
+		printerr("A sudden lateral slide exceeded the chase camera turn limit")
+		quit(11)
+		return
+	var previous_yaw: float = game.camera_yaw
+	game.velocity = Vector2.ZERO
+	game.update_pose(1.0/120)
+	if game.camera_yaw != previous_yaw:
+		printerr("Camera direction changed while stopped")
+		quit(12)
+		return
+	print("Piste, hazard, track, linked-turn and camera checks passed.")
 	quit()

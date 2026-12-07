@@ -10,6 +10,7 @@ var course := 0
 var terrain := Node3D.new()
 var rider := Node3D.new()
 var body := Node3D.new()
+var camera_yaw := 0.0
 var camera := Camera3D.new()
 var hud := Label.new()
 var panel := PanelContainer.new()
@@ -109,7 +110,7 @@ func _ready() -> void:
 	env.ambient_light_color = Color("#c6d8e9")
 	env.ambient_light_energy = 0.70
 	env.fog_enabled = true
-	env.fog_density = 0.0015
+	env.fog_density = 0.00058
 	env.fog_light_color = Color("#cadde6")
 	camera.environment = env
 	add_child(hud)
@@ -173,26 +174,18 @@ func build_course() -> void:
 	surface.generate_normals()
 	var snow := MeshInstance3D.new()
 	snow.mesh = surface.commit()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	snow.material_override = mat
+	var snow_material := ShaderMaterial.new()
+	snow_material.shader = preload("res://PisteSnow.gdshader")
+	snow.material_override = snow_material
 	terrain.add_child(snow)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 105 + course
-	for d in range(0,LENGTH[course]+60,15):
+	var scenery := preload("res://AlpineScenery.gd").new()
+	scenery.build(self,rng)
+	for d in range(0,LENGTH[course],45):
 		for side in [-1,1]:
-			var x: float = center(d) + side * (WIDTH[course] + rng.randf_range(6,46))
-			var tall := rng.randf_range(5,12)
-			cone(terrain,tall*0.25,tall,Color("#315b58"),Vector3(x,height_at(x,d)+tall/2,-d),8)
-			if d % 45 == 0:
-				x = center(d) + side * WIDTH[course]
-				box(terrain,Vector3(0.12,1.9,0.12),COLORS[course],Vector3(x,height_at(x,d)+0.95,-d))
-	for i in range(27):
-		var angle := i * TAU / 27
-		var peak := Vector3(cos(angle)*980,-170,-LENGTH[course]*0.55+sin(angle)*1050)
-		var tall := rng.randf_range(320,650)
-		cone(terrain,310,tall,Color("#8299ac"),peak,7)
-		cone(terrain,110,tall*0.355,Color("#edf5fc"),peak+Vector3.UP*tall*0.322,7)
+			var x: float = center(d) + side*WIDTH[course]
+			box(terrain,Vector3(0.12,1.9,0.12),COLORS[course],Vector3(x,height_at(x,d)+0.95,-d))
 	populate_hazards(rng)
 	var finish := float(LENGTH[course])
 	for side in [-1,1]:
@@ -273,6 +266,7 @@ func reset_run() -> void:
 	lean = 0
 	skid = 0
 	contact = "Groomed"
+	camera_yaw = heading
 	update_pose(1)
 	hud.text = ""
 
@@ -372,11 +366,16 @@ func update_pose(dt: float) -> void:
 		ski.rotation.z = -edge
 	body.position.y = -0.10*absf(sin(edge))
 	body.rotation.x = -0.34 if held(KEY_W,KEY_UP,"Tuck") else -0.08
-	var travel := velocity.normalized() if velocity.length_squared() > 0.25 else forward
-	var behind := pos-travel*6.5
-	var target := Vector3(behind.x,height_at(behind.x,behind.y)+3.0,-behind.y)
-	camera.position = camera.position.lerp(target,1-exp(-8*dt))
-	camera.look_at(rider.position+Vector3(travel.x*5,0.8,-travel.y*5))
+	# Dampen lateral jolts without lagging behind the skier's position.
+	if velocity.length() > 1.1:
+		var target_yaw := atan2(velocity.x,velocity.y)
+		var error := angle_difference(camera_yaw,target_yaw)
+		camera_yaw += clampf(error*(1-exp(-3.4*dt)),-1.95*dt,1.95*dt)
+	var travel := Vector2(sin(camera_yaw),cos(camera_yaw))
+	var behind := pos-travel*6.8
+	var wanted_height := height_at(behind.x,behind.y)+3.0
+	camera.position = Vector3(behind.x,lerpf(camera.position.y,wanted_height,1-exp(-8*dt)),-behind.y)
+	camera.look_at(rider.position+Vector3(travel.x*3.4,0.9,-travel.y*3.4))
 
 func populate_hazards(rng: RandomNumberGenerator) -> void:
 	var distance := 66.0
