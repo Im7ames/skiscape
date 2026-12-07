@@ -1,0 +1,77 @@
+name: Build SkiScape
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ''
+    secrets:
+      SKISCAPE_ANDROID_KEYSTORE_BASE64:
+        required: false
+      SKISCAPE_ANDROID_KEYSTORE_PASSWORD:
+        required: false
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.4.1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: Web, file: index.html }
+          - { target: Windows, file: SkiScape.exe }
+          - { target: Linux, file: SkiScape.x86_64 }
+          - { target: macOS, file: SkiScape.zip }
+          - { target: Android, file: SkiScape.apk }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and export
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          FILE: ${{ matrix.file }}
+          VERSION: ${{ inputs.version }}
+          SIGNING_KEY: ${{ matrix.target == 'Android' && secrets.SKISCAPE_ANDROID_KEYSTORE_BASE64 || '' }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ matrix.target == 'Android' && secrets.SKISCAPE_ANDROID_KEYSTORE_PASSWORD || '' }}
+        run: |
+          export HOME=/root
+          mode=release
+          if [[ -n "$VERSION" ]]; then
+            sed -i "/^config\/name=/a config/version=\"$VERSION\"" project.godot
+            IFS=. read -r major minor patch <<< "$VERSION"
+            sed -i "s/^version\/code=.*/version\/code=$((major*1000000+minor*1000+patch))/;s/^version\/name=.*/version\/name=\"$VERSION\"/" export_presets.cfg
+          fi
+          if [[ "$TARGET" == Android ]]; then
+            if [[ -z "$VERSION" ]]; then
+              mode=debug
+            else
+              : "${SIGNING_KEY:?Android signing secret required}" "${GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD:?Signing password required}"
+              umask 077
+              export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$(mktemp)"
+              trap 'rm -f "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"' EXIT
+              printf '%s' "$SIGNING_KEY" | base64 -d > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+              export GODOT_ANDROID_KEYSTORE_RELEASE_USER=skiscape
+            fi
+          fi
+          godot --headless --editor --import
+          timeout 60 godot --headless -s tests/smoke.gd
+          mkdir -p build
+          touch build/.gdignore
+          godot --headless --export-"$mode" "$TARGET" "build/$FILE"
+          test -s "build/$FILE"
+          cd build
+          if [[ "$TARGET" == macOS ]]; then
+            mv SkiScape.zip "../SkiScape-macOS-${VERSION:-dev}.zip"
+          else
+            zip -q "../SkiScape-$TARGET-${VERSION:-dev}.zip" *
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SkiScape-${{ matrix.target }}
+          path: SkiScape-*.zip
+          if-no-files-found: error
