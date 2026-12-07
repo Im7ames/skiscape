@@ -14,6 +14,7 @@ void fragment() {
 	float phase = ground.x * 54.0 + 0.8 * sin(ground.y * 0.035);
 	float resolved = 1.0 - smoothstep(0.45, 3.0, fwidth(phase));
 	float grooming = resolved * cos(phase);
-	ALBEDO = snow_color * (0.965 + 0.018 * drift + 0.016 * grooming);
+	ALBEDO = snow_color * vec3(0.71, 0.76, 0.80) * (0.965 + 0.032 * drift + 0.032 * grooming);
+	SPECULAR = 0.12;
 	ROUGHNESS = 0.85;
 }

@@ -1,60 +1,9 @@
 extends RefCounted
 
-var stone := FastNoiseLite.new()
-var folds := FastNoiseLite.new()
-
-func build(game, rng: RandomNumberGenerator) -> void:
-	stone.seed = 527 + game.course
-	stone.frequency = 0.0017
-	stone.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	stone.fractal_octaves = 5
+func build(game,rng: RandomNumberGenerator) -> void:
+	var folds := FastNoiseLite.new()
 	folds.seed = 814 + game.course
 	folds.frequency = 0.0023
-	folds.fractal_octaves = 4
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var stride := 155
-	for row in range(215):
-		for column in range(stride):
-			var x := (column-77)*24.0
-			var d := (row-76)*24.0
-			var h := elevation(game,x,d)
-			var dx := (elevation(game,x+5,d)-elevation(game,x-5,d))/10
-			var dd := (elevation(game,x,d+5)-elevation(game,x,d-5))/10
-			var normal := Vector3(-dx,1,dd).normalized()
-			var weather := folds.get_noise_2d(x*2,d*2)
-			var cover := smoothstep(0.59,0.84,normal.y+0.12*weather+0.07*normal.z)
-			var rock := Color("#596372").lerp(Color("#9a938d"),clampf(0.42+weather,0,1))
-			surface.set_color(rock.lerp(Color("#e4edf3"),cover))
-			surface.set_normal(normal)
-			surface.add_vertex(Vector3(x,h,-d))
-			if row and column:
-				var i := row*stride+column
-				for index in [i-stride-1,i-1,i-stride,i-stride,i-1,i]:
-					surface.add_index(index)
-	var mountain := MeshInstance3D.new()
-	mountain.mesh = surface.commit()
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	mountain.material_override = material
-	game.terrain.add_child(mountain)
-	forest(game,rng)
-
-func elevation(game,x: float,d: float) -> float:
-	var end: float = game.LENGTH[game.course]
-	var along := clampf(d,-30,end+100)
-	var base: float = game.height_at(x,along)
-	var edge_dist := absf(x-game.center(along))
-	var beyond := absf(d-along)
-	var distance := Vector2(edge_dist,beyond).length()
-	var shoulder := smoothstep(135,750,distance)
-	var relief := 500.0 + 530.0*stone.get_noise_2d(x*1.18,d*0.86) + 240.0*folds.get_noise_2d(x,d)
-	# Sink the inner edge below the playable snow and join it beyond the piste.
-	var blend := maxf(smoothstep(110,205,edge_dist),smoothstep(0,95,beyond))
-	var floor_y: float = game.height_at(game.center(along),along)
-	return lerpf(base-5.0,floor_y+shoulder*relief,blend)
-
-func forest(game,rng: RandomNumberGenerator) -> void:
 	var foliage := SurfaceTool.new()
 	foliage.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for tier in range(7):

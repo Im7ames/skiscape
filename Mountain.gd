@@ -27,7 +27,7 @@ var hazards: Array[Dictionary] = []
 var contact := "Groomed"
 var skid := 0.0
 var lean := 0.0
-var skis: Array[MeshInstance3D] = []
+var model := preload("res://Skier.gd").new()
 const TRACK_LIMIT := 8192
 var tracks := MultiMesh.new()
 var track_count := 0
@@ -83,22 +83,14 @@ func _ready() -> void:
 	add_child(track_node)
 	add_child(rider)
 	rider.add_child(body)
-	for side in [-1, 1]:
-		skis.append(box(rider, Vector3(0.13,0.07,1.75), Color("#e95424"), Vector3(side*0.20,0.06,0)))
-		box(body, Vector3(0.19,0.63,0.25), Color("#20344a"), Vector3(side*0.19,0.43,0))
-		box(body, Vector3(0.16,0.48,0.18), Color("#ed592e"), Vector3(side*0.36,0.95,-0.08)).rotation.x = -0.5
-		box(body, Vector3(0.025,1.1,0.025), Color("#313f4f"), Vector3(side*0.40,0.54,0.14)).rotation.x = 0.45
-	box(body, Vector3(0.54,0.65,0.34), Color("#f16131"), Vector3(0,1.0,-0.06))
-	var helmet := SphereMesh.new()
-	helmet.radius = 0.21
-	helmet.height = 0.42
-	piece(body, helmet, Color("#203044"), Vector3(0,1.50,-0.10))
+	model.build(self)
 	add_child(camera)
 	camera.far = 3200
 	var light := DirectionalLight3D.new()
 	add_child(light)
 	light.rotation_degrees = Vector3(-39,-32,0)
 	light.shadow_enabled = true
+	light.light_energy = 0.78
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
@@ -107,8 +99,10 @@ func _ready() -> void:
 	sky.sky_horizon_color = Color("#d8e6e9")
 	env.sky.sky_material = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.ambient_light_color = Color("#c6d8e9")
-	env.ambient_light_energy = 0.70
+	env.ambient_light_energy = 0.42
+	env.tonemap_exposure = 0.78
 	env.fog_enabled = true
 	env.fog_density = 0.00058
 	env.fog_light_color = Color("#cadde6")
@@ -361,11 +355,7 @@ func update_pose(dt: float) -> void:
 	var forward := Vector2(sin(heading),cos(heading))
 	var slope := height_at(pos.x+forward.x,pos.y+forward.y)-rider.position.y
 	rider.rotation.x = atan(slope)
-	body.rotation.z = -lean*0.72
-	for ski in skis:
-		ski.rotation.z = -edge
-	body.position.y = -0.10*absf(sin(edge))
-	body.rotation.x = -0.34 if held(KEY_W,KEY_UP,"Tuck") else -0.08
+	model.pose(edge,lean,held(KEY_W,KEY_UP,"Tuck"),dt)
 	# Dampen lateral jolts without lagging behind the skier's position.
 	if velocity.length() > 1.1:
 		var target_yaw := atan2(velocity.x,velocity.y)
