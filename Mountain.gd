@@ -286,7 +286,9 @@ func _physics_process(dt: float) -> void:
 	var steer := int(held(KEY_D,KEY_RIGHT,"Right")) - int(held(KEY_A,KEY_LEFT,"Left"))
 	var braking := held(KEY_S,KEY_DOWN,"Brake") or Input.is_key_pressed(KEY_SPACE)
 	var tuck := held(KEY_W,KEY_UP,"Tuck") and not braking
-	edge = move_toward(edge,steer*1.03,2.45*dt)
+	# Cross the old edge quickly, then progressively load the new one.
+	var roll_rate := 13.0 if edge*steer < 0 else 7.5
+	edge = move_toward(edge,steer*1.03,roll_rate*dt)
 	var gradient := Vector2(height_at(pos.x+0.5,pos.y)-height_at(pos.x-0.5,pos.y),height_at(pos.x,pos.y+0.5)-height_at(pos.x,pos.y-0.5))
 	velocity -= gradient * (9.81/(1+gradient.length_squared())) * dt
 	var speed := velocity.length()
@@ -320,13 +322,16 @@ func _physics_process(dt: float) -> void:
 	var side_speed := motion.dot(across)
 	var load_g := 9.81 * normal.y
 	var engagement := smoothstep(0.025,0.42,absf(edge))
-	var radius := 17.0 * cos(edge)
+	var radius := 12.5 * cos(edge)
 	var curvature := signf(edge) * engagement / radius
-	# A loaded ski follows its bent sidecut. A flat ski can be pivoted at low speed.
-	var yaw_rate := along * curvature + steer * (1.0-engagement) * 0.42
-	heading = wrapf(heading + yaw_rate*dt,-PI,PI)
-	var demand := along*along*curvature - side_speed*9.0
 	var capacity := load_g * (0.22 + 1.65*sin(absf(edge))) * grip_factor
+	# Blend a low-speed pivot into the carve. Limit yaw at speed so the skis
+	# keep following the arc the available snow grip can actually support.
+	var pivot := steer * 1.15 * (1.0-smoothstep(1.0,7.0,speed))
+	var max_yaw := capacity / maxf(absf(along),1.0)
+	var yaw_rate := clampf(along*curvature + pivot,-max_yaw,max_yaw)
+	heading = wrapf(heading + yaw_rate*dt,-PI,PI)
+	var demand := along*yaw_rate - side_speed*9.0
 	var applied := clampf(demand,-capacity,capacity)
 	motion += across * applied * dt
 	# Turn force is perpendicular to travel in a clean carve; lateral slip dissipates energy.

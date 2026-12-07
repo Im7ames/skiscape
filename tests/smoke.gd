@@ -45,5 +45,32 @@ func check_courses() -> void:
 				printerr("Check 6 failed on ",index," at ",game.pos," with ",game.contact," and ",game.track_count," track segments")
 				quit(6)
 				return
-	print("Three pistes passed downhill, edging and pause checks.")
+	game.start(0)
+	game.velocity = Vector2(0,8)
+	game.touch_keys["Right"] = true
+	for tick in range(18):
+		game._physics_process(1.0/120)
+	var entry_angle: float = game.velocity.angle_to(Vector2.DOWN)
+	if entry_angle < deg_to_rad(5):
+		printerr("Travel direction responded too slowly to steering")
+		quit(7)
+		return
+	for tick in range(72):
+		game._physics_process(1.0/120)
+	if game.heading < deg_to_rad(43) or game.pos.x < 2:
+		printerr("Holding an edge failed to produce a rounded arc")
+		quit(8)
+		return
+	game.touch_keys.erase("Right")
+	game.touch_keys["Left"] = true
+	for tick in range(24):
+		game._physics_process(1.0/120)
+	var switch_angle: float = game.velocity.angle()
+	for tick in range(12):
+		game._physics_process(1.0/120)
+	if game.edge >= 0 or game.velocity.angle() <= switch_angle:
+		printerr("Countersteering failed to reverse the travel arc")
+		quit(9)
+		return
+	print("Piste, hazard, track, steering response and linked-turn checks passed.")
 	quit()
