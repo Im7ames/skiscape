@@ -13,6 +13,7 @@ var body := Node3D.new()
 var camera_yaw := 0.0
 var camera := Camera3D.new()
 var hud := preload("res://SkiHUD.gd").new()
+var updates := preload("res://AppUpdates.gd").new()
 var overlay := ColorRect.new()
 var panel := PanelContainer.new()
 var menu := VBoxContainer.new()
@@ -112,6 +113,7 @@ func _ready() -> void:
 	hud.game = self
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(updates)
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.color = Color(0.025,0.055,0.075,0.59)
@@ -205,6 +207,8 @@ func show_menu(title: String) -> void:
 	touch_keys.clear()
 	for child in menu.get_children():
 		menu.remove_child(child)
+		if child == updates.button:
+			continue
 		child.queue_free()
 	label_line(title,40)
 	label_line("Choose a piste",20)
@@ -221,6 +225,7 @@ func show_menu(title: String) -> void:
 		label_line("Hold the on-screen controls to edge, tuck or brake.",15)
 	else:
 		label_line("A / D   Edge      W   Tuck      S   Brake      Esc   Pause",15)
+	menu.add_child(updates.button)
 	hud.hide()
 	overlay.show()
 
